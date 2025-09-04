@@ -12,7 +12,6 @@ interface Rate {
     start: string;
     end: string;
     name: string;
-    price: string;
     weekend: string;
     weekday: string;
     price_glance: string;
@@ -23,7 +22,6 @@ interface RateModel {
     start: DateTime;
     end: DateTime;
     name: string;
-    price: number;
     weekend: boolean;
     weekday: boolean;
     price_glance: string;
@@ -65,7 +63,6 @@ app.get('/pricing/:dateTime', async (req, res) => {
         start: DateTime.fromSQL(`${dt.toFormat('yyyy-MM-dd')} ${r.start}`),
         end: DateTime.fromSQL(`${dt.toFormat('yyyy-MM-dd')} ${r.end}`),
         name: r.name,
-        price: Number(r.price),
         weekend: r.weekend === 'true',
         weekday: r.weekday === 'true',
         price_glance: r.price_glance,
@@ -78,7 +75,7 @@ app.get('/pricing/:dateTime', async (req, res) => {
 
     const currentRate = allRates[currentRateIndex];
     let nextRate = undefined;
-    let nextLowestRate = undefined;
+    let laterRate = undefined;
 
     let arrIndex = currentRateIndex+1;
     let day = 0;
@@ -107,8 +104,9 @@ app.get('/pricing/:dateTime', async (req, res) => {
                 };
             }
 
-            if (rate.price < currentRate.price){
-                nextLowestRate = {
+            // exclude the rate if it has the same name as the next rate
+            if (nextRate !== undefined && rate.name !== nextRate.name && laterRate === undefined) {
+                laterRate = {
                     ...rate,
                     start: rate.start.plus({ days: day }),
                     end: rate.end.plus({ days: day })
@@ -128,23 +126,16 @@ app.get('/pricing/:dateTime', async (req, res) => {
         weekday_index: (dt.weekday + 6) % 7, 
         weekday_full: Info.weekdays()[dt.weekday - 1],
         current_name: currentRate.name,
-        current_price: currentRate.price,
         current_price_glance: currentRate.price_glance,
         current_price_glance_text: currentRate.price_glance_text,
-        current_end_time: nextRate ? `${nextRate.start.minus({ seconds: 1 }).diffNow(['hours', 'minutes']).hours}hrs ${nextRate.start.minus({ seconds: 1 }).diffNow(['hours', 'minutes']).minutes.toFixed()}mins` : null,
         next_name: nextRate?.name ?? null,
         next_start: nextRate?.start.toISO() ?? null,
-        next_price: nextRate?.price ?? null,
         next_price_glance: nextRate?.price_glance ?? null,
         next_price_glance_text: nextRate?.price_glance_text ?? null,
-        next_price_diff_pct: nextRate !== undefined ? (((nextRate.price - currentRate.price) / ((nextRate.price + currentRate.price) / 2)) * 100).toFixed(2) : null,
-        next_lowest_name: nextLowestRate?.name ?? null,
-        next_lowest_start: nextLowestRate?.start.toISO() ?? null,
-        next_lowest_price: nextLowestRate?.price ?? null,
-        next_lowest_price_glance: nextLowestRate?.price_glance ?? null,
-        next_lowest_price_glance_text: nextLowestRate?.price_glance_text ?? null,
-        next_lowest_price_time: nextLowestRate ? `${nextLowestRate?.start.diffNow(['hours', 'minutes']).hours}hrs ${nextLowestRate?.start.diffNow(['hours', 'minutes']).minutes.toFixed()}mins` : null,
-        next_lowest_price_diff_pct: nextLowestRate !== undefined ? (((nextLowestRate.price - currentRate.price) / ((nextLowestRate.price + currentRate.price) / 2)) * 100).toFixed(2) : null
+        later_name: laterRate?.name ?? null,
+        later_start: laterRate?.start.toISO() ?? null,
+        later_price_glance: laterRate?.price_glance ?? null,
+        later_price_glance_text: laterRate?.price_glance_text ?? null,
      }
 
     console.debug(response)
