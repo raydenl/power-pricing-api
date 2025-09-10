@@ -15,7 +15,6 @@ interface Rate {
     weekend: string;
     weekday: string;
     price_glance: string;
-    price_glance_text: string;
 }
 
 interface RateModel {
@@ -25,7 +24,6 @@ interface RateModel {
     weekend: boolean;
     weekday: boolean;
     price_glance: string;
-    price_glance_text: string;
 }
 
 const app = express();
@@ -66,7 +64,6 @@ app.get('/pricing/:dateTime', async (req, res) => {
         weekend: r.weekend === 'true',
         weekday: r.weekday === 'true',
         price_glance: r.price_glance,
-        price_glance_text: r.price_glance_text,
      }));
     
     const isWeekendToday = weekends.includes(dt.weekday);
@@ -79,42 +76,35 @@ app.get('/pricing/:dateTime', async (req, res) => {
 
     let arrIndex = currentRateIndex+1;
     let day = 0;
-    let isWeekend = weekends.includes(dt.weekday);
 
     for (let i = 0; i <= allRates.length-1; i++) {
         if (arrIndex > allRates.length-1) {
             arrIndex = 0;
-            isWeekend = weekends.includes(dt.plus({ days: ++day }).weekday);
+            day += 1;
         } 
 
-        // if back at the start, exit
-        if (arrIndex === currentRateIndex) {
+        const rate = allRates[arrIndex];
+
+        // exclude the rate if it has the same name as the current rate
+        if (nextRate === undefined && rate.name !== currentRate.name) {
+            nextRate = {
+                ...rate,
+                start: rate.start.plus({ days: day }),
+                end: rate.end.plus({ days: day })
+            };
+        }
+
+        // exclude the rate if it has the same name as the next rate
+        if (laterRate === undefined && nextRate !== undefined && rate.name !== nextRate.name) {
+            laterRate = {
+                ...rate,
+                start: rate.start.plus({ days: day }),
+                end: rate.end.plus({ days: day })
+            };
+
             break;
         }
         
-        const rate = allRates[arrIndex];
-
-        if ((isWeekend && rate.weekend) || (!isWeekend && rate.weekday)) {
-            // exclude the rate if it has the same name as the current rate
-            if (rate.name !== currentRate.name && nextRate === undefined) {
-                nextRate = {
-                    ...rate,
-                    start: rate.start.plus({ days: day }),
-                    end: rate.end.plus({ days: day })
-                };
-            }
-
-            // exclude the rate if it has the same name as the next rate
-            if (nextRate !== undefined && rate.name !== nextRate.name && laterRate === undefined) {
-                laterRate = {
-                    ...rate,
-                    start: rate.start.plus({ days: day }),
-                    end: rate.end.plus({ days: day })
-                };
-                break;
-            }
-        }
-
         arrIndex++;
     }
 
@@ -127,15 +117,12 @@ app.get('/pricing/:dateTime', async (req, res) => {
         weekday_full: Info.weekdays()[dt.weekday - 1],
         current_name: currentRate.name,
         current_price_glance: currentRate.price_glance,
-        current_price_glance_text: currentRate.price_glance_text,
         next_name: nextRate?.name ?? null,
         next_start: nextRate?.start.toISO() ?? null,
         next_price_glance: nextRate?.price_glance ?? null,
-        next_price_glance_text: nextRate?.price_glance_text ?? null,
         later_name: laterRate?.name ?? null,
         later_start: laterRate?.start.toISO() ?? null,
         later_price_glance: laterRate?.price_glance ?? null,
-        later_price_glance_text: laterRate?.price_glance_text ?? null,
      }
 
     console.debug(response)
