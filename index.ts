@@ -1,36 +1,16 @@
 import express from 'express';
 import { DateTime, Info, Settings } from 'luxon';
-import { cleanEnv, json, num } from 'envalid'
+import { cleanEnv, json, num } from 'envalid';
 import dotenv from 'dotenv';
+import { Rate, getNextRates } from './pricing';
 
 // used for dev only
 dotenv.config();
 
 Settings.defaultLocale = "en-NZ";
 
-interface Rate {
-    start: string;
-    end: string;
-    name: string;
-    weekend: string;
-    weekday: string;
-    price_glance: string;
-}
-
-interface RateModel {
-    start: DateTime;
-    end: DateTime;
-    name: string;
-    weekend: boolean;
-    weekday: boolean;
-    price_glance: string;
-}
-
 const app = express();
 app.use(express.json());
-
-// using the luxon library, saturday (6) and sunday (7)
-const weekends = [6,7]
 
 const env = cleanEnv(process.env, {
     RATE_1: json<Rate>(),
@@ -43,86 +23,41 @@ const env = cleanEnv(process.env, {
     PORT: num({ default: 3001 }),    
   })
 
-function inRate (date: DateTime, rate: RateModel) {
-    const { start, end } = rate;
-
-    const isWeekend = weekends.includes(date.weekday);
-
-    return (((isWeekend && rate.weekend) || (!isWeekend && rate.weekday)) && date >= start && date <= end)
-}
-
 app.get('/pricing/:dateTime', async (req, res) => {
     const { dateTime } = req.params;
 
     // defaults to 'local' zone
     const dt = DateTime.fromSQL(dateTime);
 
-    const allRates: RateModel[] = [env.RATE_1,env.RATE_2,env.RATE_3,env.RATE_4,env.RATE_5,env.RATE_6,env.RATE_7].map(r => ({
-        start: DateTime.fromSQL(`${dt.toFormat('yyyy-MM-dd')} ${r.start}`),
-        end: DateTime.fromSQL(`${dt.toFormat('yyyy-MM-dd')} ${r.end}`),
-        name: r.name,
-        weekend: r.weekend === 'true',
-        weekday: r.weekday === 'true',
-        price_glance: r.price_glance,
-     }));
-    
-    const isWeekendToday = weekends.includes(dt.weekday);
-
-    const currentRateIndex = allRates.findIndex(r => inRate(dt, r));
-
-    const currentRate = allRates[currentRateIndex];
-    let nextRate = undefined;
-    let laterRate = undefined;
-
-    let arrIndex = currentRateIndex+1;
-    let day = 0;
-
-    for (let i = 0; i <= allRates.length-1; i++) {
-        if (arrIndex > allRates.length-1) {
-            arrIndex = 0;
-            day += 1;
-        } 
-
-        const rate = allRates[arrIndex];
-
-        // exclude the rate if it has the same name as the current rate
-        if (nextRate === undefined && rate.name !== currentRate.name) {
-            nextRate = {
-                ...rate,
-                start: rate.start.plus({ days: day }),
-                end: rate.end.plus({ days: day })
-            };
-        }
-
-        // exclude the rate if it has the same name as the next rate
-        if (laterRate === undefined && nextRate !== undefined && rate.name !== nextRate.name) {
-            laterRate = {
-                ...rate,
-                start: rate.start.plus({ days: day }),
-                end: rate.end.plus({ days: day })
-            };
-
-            break;
-        }
-        
-        arrIndex++;
+    if (!dt.isValid) {
+        return res.status(400).send({ error: 'Invalid dateTime format', reason: dt.invalidReason, explanation: dt.invalidExplanation });
     }
+
+    const rawRates: Rate[] = [env.RATE_1, env.RATE_2, env.RATE_3, env.RATE_4, env.RATE_5, env.RATE_6, env.RATE_7];
+
+    const { currentRate, nextRates } = getNextRates(dt, rawRates, 2);
+
+    if (!currentRate) {
+        return res.status(404).send({ error: 'No rate found for the provided date/time' });
+    }
+
+    const [nextRate, laterRate] = nextRates;
 
     const response = { 
         query_date: dateTime, 
         local_date: dt.toISO(), 
         utc_date:dt.toUTC().toISO(), 
-        is_weekend: isWeekendToday, 
+        is_weekend: currentRate.weekend,
         weekday_index: (dt.weekday + 6) % 7, 
         weekday_full: Info.weekdays()[dt.weekday - 1],
         current_name: currentRate.name,
-        current_price_glance: currentRate.price_glance,
+        current_price_index: currentRate.price_index,
         next_name: nextRate?.name ?? null,
         next_start: nextRate?.start.toISO() ?? null,
-        next_price_glance: nextRate?.price_glance ?? null,
+        next_price_index: nextRate?.price_index ?? null,
         later_name: laterRate?.name ?? null,
         later_start: laterRate?.start.toISO() ?? null,
-        later_price_glance: laterRate?.price_glance ?? null,
+        later_price_index: laterRate?.price_index ?? null,
      }
 
     console.debug(response)
