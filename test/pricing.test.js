@@ -1,6 +1,6 @@
 const assert = require('node:assert').strict;
 const { DateTime } = require('luxon');
-const { getRateForDateTime, getNextRates } = require('../dist/pricing.js');
+const { getRateForDateTime, getNextRates, validateRates } = require('../dist/pricing.js');
 
 const sampleRates = [
   { start: '00:00:00', end: '06:59:59', name: 'Night', weekend: 'true', weekday: 'true', price_index: '1' },
@@ -52,5 +52,17 @@ const fridayLate = getNextRates(dateTime('2026-05-01 21:30:00'), sampleRates, 2)
 assert.strictEqual(fridayLate.currentRate.name, 'Weekday Off Peak', 'Friday late current rate');
 assert.strictEqual(fridayLate.nextRates[0].name, 'Night', 'Friday late next rate');
 assert.strictEqual(fridayLate.nextRates[1].name, 'Weekend Day (Off Peak)', 'Friday late later rate must differ from next rate');
+
+const overlappingWeekendRates = [
+  { start: '04:00:00', end: '06:59:59', name: 'Weekend', weekend: 'true', price_index: '1' },
+  { start: '05:00:00', end: '08:00:00', name: 'Weekend Overlap', weekend: 'true', price_index: '2' },
+];
+assert(validateRates(overlappingWeekendRates).length > 0, 'Expected overlapping weekend rates to fail validation');
+
+const noApplicabilityOverlapRates = [
+  { start: '04:00:00', end: '06:59:59', name: 'Weekend', weekend: 'true', price_index: '1' },
+  { start: '05:00:00', end: '08:00:00', name: 'Weekday Overlap', weekday: 'true', price_index: '2' },
+];
+assert(validateRates(noApplicabilityOverlapRates).length === 0, 'Rates that never apply for the same day may overlap');
 
 console.log('All pricing tests passed.');

@@ -2,7 +2,7 @@ import express from 'express';
 import { DateTime, Info, Settings } from 'luxon';
 import { cleanEnv, json, num } from 'envalid';
 import dotenv from 'dotenv';
-import { Rate, getNextRates } from './pricing';
+import { Rate, getNextRates, validateRates } from './pricing';
 
 // used for dev only
 dotenv.config();
@@ -34,6 +34,14 @@ app.get('/pricing/:dateTime', async (req, res) => {
     }
 
     const rawRates: Rate[] = [env.RATE_1, env.RATE_2, env.RATE_3, env.RATE_4, env.RATE_5, env.RATE_6, env.RATE_7];
+    const validationErrors = validateRates(rawRates);
+
+    if (validationErrors.length > 0) {
+        return res.status(400).send({
+            error: 'Invalid rate configuration',
+            details: validationErrors,
+        });
+    }
 
     const { currentRate, nextRates } = getNextRates(dt, rawRates, 2);
 

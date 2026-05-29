@@ -4,8 +4,8 @@ export interface Rate {
     start: string;
     end: string;
     name: string;
-    weekend: string;
-    weekday: string;
+    weekend?: string;
+    weekday?: string;
     price_index: string;
 }
 
@@ -24,19 +24,67 @@ export function isWeekend(date: DateTime) {
     return weekends.includes(date.weekday);
 }
 
+function parseBooleanString(value?: string) {
+    if (value === 'true') return true;
+    if (value === 'false') return false;
+    return false;
+}
+
+function buildDateTime(date: DateTime, time: string) {
+    return DateTime.fromSQL(`${date.toFormat('yyyy-MM-dd')} ${time}`);
+}
+
 export function toRateModel(date: DateTime, rate: Rate): RateModel {
     return {
-        start: DateTime.fromSQL(`${date.toFormat('yyyy-MM-dd')} ${rate.start}`),
-        end: DateTime.fromSQL(`${date.toFormat('yyyy-MM-dd')} ${rate.end}`),
+        start: buildDateTime(date, rate.start),
+        end: buildDateTime(date, rate.end),
         name: rate.name,
-        weekend: rate.weekend === 'true',
-        weekday: rate.weekday === 'true',
+        weekend: parseBooleanString(rate.weekend),
+        weekday: parseBooleanString(rate.weekday),
         price_index: rate.price_index,
     };
 }
 
 export function rateAppliesOnDate(rate: RateModel, date: DateTime) {
     return isWeekend(date) ? rate.weekend : rate.weekday;
+}
+
+function timeRangesOverlap(a: RateModel, b: RateModel) {
+    return a.start <= b.end && b.start <= a.end;
+}
+
+function overlapCandidate(a: RateModel, b: RateModel) {
+    return (a.weekday && b.weekday) || (a.weekend && b.weekend);
+}
+
+export function validateRates(rawRates: Rate[]) {
+    const errors: string[] = [];
+
+    const referenceDate = DateTime.fromISO('2026-01-01');
+    const models = rawRates.map(rate => toRateModel(referenceDate, rate));
+
+    for (let i = 0; i < models.length; i += 1) {
+        for (let j = i + 1; j < models.length; j += 1) {
+            const left = models[i];
+            const right = models[j];
+
+            if (!overlapCandidate(left, right)) {
+                continue;
+            }
+
+            if (timeRangesOverlap(left, right)) {
+                const overlapDays = [];
+                if (left.weekday && right.weekday) overlapDays.push('weekday');
+                if (left.weekend && right.weekend) overlapDays.push('weekend');
+                errors.push(
+                    `Rate ${i + 1} (${left.name}) overlaps with Rate ${j + 1} (${right.name}) on ${overlapDays.join(' and ')}. ` +
+                    `Times: ${left.start.toFormat('HH:mm:ss')}-${left.end.toFormat('HH:mm:ss')} and ${right.start.toFormat('HH:mm:ss')}-${right.end.toFormat('HH:mm:ss')}.`
+                );
+            }
+        }
+    }
+
+    return errors;
 }
 
 export function getRateForDateTime(date: DateTime, rawRates: Rate[]): RateModel | undefined {
